@@ -1,6 +1,6 @@
 # Sudo access: active tool_call veto guard + single-credential in-memory cache
 
-Issue #33 asks for first-class, safety-focused `sudo` support in pi-archimedes: a dedicated `sudo_exec` tool that prompts for a password through a masked interactive UI only, passes it via `sudo -S` stdin, caches it only in memory for the active session, and blocks agents from driving interactive `sudo` through the normal `bash` tool.
+Issue #33 asks for first-class, safety-focused `sudo` support in pi-archimedes: a dedicated `sudo_exec` tool that prompts for a password through a masked interactive UI only, passes it via `sudo -S` stdin, caches it only in memory for the process, and blocks agents from driving interactive `sudo` through the normal `bash` tool.
 
 We decided (2026-08, design discussion) on:
 

@@ -533,28 +533,41 @@ describe("sudo_exec tool", () => {
 		});
 
 		it("honours the same window when the entry expires during the dialog, not only before the call", async () => {
-			const { spawner, last } = makeFakeSpawner({ stdout: "ok\n", code: 0 });
-			const tool = createSudoExecTool({ spawner });
-			credentialCache.set("STALE-PASSWORD", 20); // live at the pre-dialog read, dead after the wait
-			const spies = spiesNoPrompt();
-			const ui = {
-				confirm: async (title: string, message: string) => {
-					spies.confirmCalls.push({ title, message });
-					await new Promise((resolve) => setTimeout(resolve, 30));
-					return true;
-				},
-				custom: (factory: unknown): Promise<string> => {
-					spies.customCalls.push(factory);
-					return Promise.resolve("FRESH-PASSWORD");
-				},
-			};
-			const ctx = { mode: "tui", hasUI: true, cwd: "/tmp", ui } as unknown as ExtensionContext;
+			vi.useFakeTimers({ toFake: ["Date"] });
+			try {
+				vi.setSystemTime(1000);
+				const { spawner, last } = makeFakeSpawner({ stdout: "ok\n", code: 0 });
+				const tool = createSudoExecTool({ spawner });
+				credentialCache.set("STALE-PASSWORD", 1000); // expires at Date.now() == 2000
 
-			const result = await run(tool, ctx, { command: "id", reason: "whoami" });
+				const spies = spiesNoPrompt();
+				const ui = {
+					confirm: async (title: string, message: string) => {
+						spies.confirmCalls.push({ title, message });
+						// Verify credential was valid when confirmation dialog opened
+						expect(credentialCache.get()?.password).toBe("STALE-PASSWORD");
+						// Simulate time passing while user is deciding: advance past expiration (expiresAt = 2000)
+						vi.setSystemTime(3000);
+						// Directly assert that cache reports expired at time 3000
+						expect(credentialCache.get()).toBeNull();
+						return true;
+					},
+					custom: (factory: unknown): Promise<string> => {
+						spies.customCalls.push(factory);
+						return Promise.resolve("FRESH-PASSWORD");
+					},
+				};
+				const ctx = { mode: "tui", hasUI: true, cwd: "/tmp", ui } as unknown as ExtensionContext;
 
-			expect(spies.customCalls).toHaveLength(1);
-			expect(last.child.stdin.written.join("")).toBe("FRESH-PASSWORD\n");
-			expect(result.isError).toBeFalsy();
+				const result = await run(tool, ctx, { command: "id", reason: "whoami" });
+
+				expect(spies.confirmCalls).toHaveLength(1);
+				expect(spies.customCalls).toHaveLength(1);
+				expect(last.child.stdin.written.join("")).toBe("FRESH-PASSWORD\n");
+				expect(result.isError).toBeFalsy();
+			} finally {
+				vi.useRealTimers();
+			}
 		});
 
 		it("marks the English auth-failure fast path too — the one gated() funnel with no skip-path coverage", async () => {
