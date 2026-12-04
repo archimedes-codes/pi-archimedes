@@ -5,6 +5,7 @@ import { TavilyProvider } from './tavily.js';
 import { PerplexityProvider } from './perplexity.js';
 import { SearXNGProvider } from './searxng.js';
 import { KeenableProvider } from './keenable.js';
+import { SpecStreamProvider } from './specstream.js';
 import pLimit from 'p-limit';
 
 const ALL_PROVIDERS: SearchProvider[] = [
@@ -17,8 +18,9 @@ const ALL_PROVIDERS: SearchProvider[] = [
 
 // Providers picked only by id (`provider` or `defaultProvider`), never by the
 // auto chain below. Keenable needs no key, so it is always "available" and
-// would otherwise jump ahead of the DuckDuckGo fallback.
-const OPT_IN_PROVIDERS: SearchProvider[] = [KeenableProvider];
+// would otherwise jump ahead of the DuckDuckGo fallback. SpecStream is keyed,
+// but a key alone should not change the provider for an existing setup.
+const OPT_IN_PROVIDERS: SearchProvider[] = [KeenableProvider, SpecStreamProvider];
 
 const findProvider = (id: string): SearchProvider | undefined =>
   ALL_PROVIDERS.find(p => p.id === id) ?? OPT_IN_PROVIDERS.find(p => p.id === id);
