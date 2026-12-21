@@ -5,6 +5,7 @@ export interface WebConfig {
   braveApiKey?: string;
   tavilyApiKey?: string;
   keenableApiKey?: string;
+  firecrawlApiKey?: string;
   specstreamApiKey?: string;
   openaiApiKey?: string;
   perplexityApiKey?: string;
@@ -35,6 +36,7 @@ export function loadConfig(pi?: ExtensionAPI): WebConfig {
     braveApiKey: process.env.BRAVE_API_KEY || config.braveApiKey,
     tavilyApiKey: process.env.TAVILY_API_KEY || config.tavilyApiKey,
     keenableApiKey: process.env.KEENABLE_API_KEY || config.keenableApiKey,
+    firecrawlApiKey: process.env.FIRECRAWL_API_KEY || config.firecrawlApiKey,
     specstreamApiKey: process.env.SPECSTREAM_API_KEY || config.specstreamApiKey,
     openaiApiKey: process.env.OPENAI_API_KEY || config.openaiApiKey,
     perplexityApiKey: process.env.PERPLEXITY_API_KEY || config.perplexityApiKey,
