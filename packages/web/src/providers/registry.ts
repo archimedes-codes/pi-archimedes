@@ -7,6 +7,7 @@ import { SearXNGProvider } from './searxng.js';
 import { KeenableProvider } from './keenable.js';
 import { FirecrawlProvider } from './firecrawl.js';
 import { SpecStreamProvider } from './specstream.js';
+import { TinyFishProvider } from './tinyfish.js';
 import pLimit from 'p-limit';
 
 const ALL_PROVIDERS: SearchProvider[] = [
@@ -20,9 +21,9 @@ const ALL_PROVIDERS: SearchProvider[] = [
 // Providers picked only by id (`provider` or `defaultProvider`), never by the
 // auto chain below. Keenable and Firecrawl need no key, so they are always
 // "available" and would otherwise jump ahead of the DuckDuckGo fallback.
-// SpecStream is keyed, but a key alone should not change the provider for an
-// existing setup.
-const OPT_IN_PROVIDERS: SearchProvider[] = [KeenableProvider, FirecrawlProvider, SpecStreamProvider];
+// SpecStream and TinyFish are keyed, but a key alone should not change the
+// provider for an existing setup.
+const OPT_IN_PROVIDERS: SearchProvider[] = [KeenableProvider, FirecrawlProvider, SpecStreamProvider, TinyFishProvider];
 
 const findProvider = (id: string): SearchProvider | undefined =>
   ALL_PROVIDERS.find(p => p.id === id) ?? OPT_IN_PROVIDERS.find(p => p.id === id);
