@@ -7,6 +7,8 @@ export interface SearchResultItem {
   url: string;
   snippet: string;
   publishedDate?: string;
+  /** The real host, when `url` is a redirect that hides it. */
+  site?: string;
 }
 
 export interface SearchOptions {

@@ -4,7 +4,7 @@ Web search and content extraction package for the Pi Archimedes agent.
 
 ## Tools
 
-- `web_search`: Search the web using configured providers (Brave, Tavily, Perplexity, OpenAI, SearXNG, DuckDuckGo, and opt-in Keenable, Firecrawl and SpecStream).
+- `web_search`: Search the web using configured providers (Brave, Tavily, Perplexity, OpenAI, SearXNG, DuckDuckGo, and opt-in Keenable, Firecrawl, SpecStream and SearchApi).
 - `fetch_content`: Extract readable content from URLs, with specialized handlers for GitHub, YouTube, and PDFs.
 - `get_search_content`: Retrieve and optionally search through cached search/fetch results.
 
@@ -17,6 +17,7 @@ Settings are read from `~/.pi/agent/settings.json` under the `archimedes.web` na
 - `keenableApiKey` / `KEENABLE_API_KEY` (optional, see below)
 - `firecrawlApiKey` / `FIRECRAWL_API_KEY` (optional, see below)
 - `specstreamApiKey` / `SPECSTREAM_API_KEY` (opt-in, see below)
+- `searchapiApiKey` / `SEARCHAPI_API_KEY` (opt-in, see below)
 - `openaiApiKey` / `OPENAI_API_KEY`
 - `perplexityApiKey` / `PERPLEXITY_API_KEY`
 - `searxngUrl` / `SEARXNG_URL`
@@ -39,6 +40,12 @@ It works without a key, within a rate limit. Set `firecrawlApiKey` / `FIRECRAWL_
 [SpecStream](https://specstream.ai) is never picked by the automatic chain, even when its key is set. Set `specstreamApiKey` / `SPECSTREAM_API_KEY`, then use `provider: "specstream"` on a `web_search` call, or set `"defaultProvider": "specstream"` under `archimedes.web`. Without a key, `defaultProvider` falls back to the automatic chain.
 
 Requests use SpecStream's fast search tier and return up to 20 results per query.
+
+### SearchApi (opt-in)
+
+[SearchApi](https://www.searchapi.io) returns Google results. It is never picked by the automatic chain, even when its key is set. Set `searchapiApiKey` / `SEARCHAPI_API_KEY`, then use `provider: "searchapi"` on a `web_search` call, or set `"defaultProvider": "searchapi"` under `archimedes.web`. Without a key, `defaultProvider` falls back to the automatic chain.
+
+Each query returns one page of Google results, up to 10. Some links are Google redirects (`google.com/goto?...`). Those results show the real site in the title, as in `Title (site.com)`, and `domainFilter` checks that site. `fetch_content` may not be able to open them.
 
 ## Features
 
