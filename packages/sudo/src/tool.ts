@@ -428,6 +428,30 @@ export function scrubSecret(text: string, secret: string): string {
 }
 
 /**
+ * The result text is the only surface both the model and the terminal see —
+ * `details` never renders. A command that dies reporting to stderr (the
+ * usual place for diagnostics) would read as a silent death, so a
+ * non-empty stderr is appended to the text (post-scrub); details keeps
+ * the raw stream.
+ */
+export function withStderr(stdout: string, stderr: string): string {
+	const err = stderr.trimEnd();
+	if (!err) return stdout;
+	const out = stdout.replace(/\n+$/, "");
+	return out ? `${out}\n[stderr]\n${err}` : `[stderr]\n${err}`;
+}
+
+/**
+ * Status line in the bash tool's shape (`Command exited with code N`,
+ * `Command timed out after …`): blank-line separated, bare when the
+ * output is empty — the exit status is part of what both the model and
+ * the terminal see, not only of details.
+ */
+export function appendStatus(text: string, status: string): string {
+	return `${text ? `${text}\n\n` : ""}${status}`;
+}
+
+/**
  * Build the full argv for `sudo -S <command>`. A proper POSIX-ish word
  * split (quoted args stay single argv entries) — never a shell string.
  * A stray leading `sudo` is stripped so `sudo -S` is applied exactly once.
@@ -435,7 +459,10 @@ export function scrubSecret(text: string, secret: string): string {
 export function buildSudoArgv(command: string): string[] {
 	let words = splitCommandIntoArgv(command.trim());
 	if (words[0] === "sudo") words = words.slice(1);
-	return ["sudo", "-S", ...words];
+	// -p "": the -S run has no tty, and the prompt line it would emit on
+	// stderr ("[sudo: authenticate] Password: ") is noise in the result
+	// text — same idiom the auth probes use.
+	return ["sudo", "-S", "-p", "", ...words];
 }
 
 // ── Tool ─────────────────────────────────────────────────────────────────────
@@ -653,7 +680,10 @@ export function createSudoExecTool(options: {
 
 			if (run.timedOut) {
 				return gated({
-					content: [{ type: "text" as const, text: stdout }],
+					content: [{
+						type: "text" as const,
+						text: appendStatus(withStderr(stdout, stderr), `Command timed out after ${timeoutMs}ms — command was killed`),
+					}],
 					details: {
 						command,
 						reason,
@@ -743,12 +773,17 @@ export function createSudoExecTool(options: {
 			if (!isError) {
 				credentialCache.resetFailStreak();
 				return gated({
-					content: [{ type: "text" as const, text: stdout }],
+					content: [{ type: "text" as const, text: withStderr(stdout, stderr) }],
 					details: { command, reason, exitCode: run.exitCode, stdout, stderr } satisfies SudoExecDetails,
 				});
 			}
+			let text = withStderr(stdout, stderr);
+			if (unverifiedCredentialWarning) text += `\n(WARNING: ${AMBIGUOUS_CREDENTIAL_WARNING})`;
 			return gated({
-				content: [{ type: "text" as const, text: unverifiedCredentialWarning ? `${stdout}\n(WARNING: ${AMBIGUOUS_CREDENTIAL_WARNING})` : stdout }],
+				content: [{
+					type: "text" as const,
+					text: appendStatus(text, `Command exited with code ${run.exitCode}`),
+				}],
 				details: {
 					command,
 					reason,
