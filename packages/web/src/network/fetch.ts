@@ -95,17 +95,29 @@ export async function safeFetch(
     const reader = response.body?.getReader();
     if (!reader) return response;
 
+    let bytes = 0;
     const stream = new ReadableStream({
         async pull(controller) {
-            const { done, value } = await reader.read();
-            if (done) {
-                controller.close();
-                return;
+            try {
+                const { done, value } = await reader.read();
+                if (done) {
+                    controller.close();
+                    return;
+                }
+
+                bytes += value.byteLength;
+                if (bytes > MAX_BODY_BYTES) {
+                    await reader.cancel();
+                    controller.error(new Error('SSRF protection: response body too large'));
+                    return;
+                }
+                controller.enqueue(value);
+            } catch (error) {
+                controller.error(error);
             }
-            
-            // Check size if possible, though streaming makes it hard.
-            // For now, simple byte counting would require state.
-            controller.enqueue(value);
+        },
+        async cancel(reason) {
+            await reader.cancel(reason);
         }
     });
 

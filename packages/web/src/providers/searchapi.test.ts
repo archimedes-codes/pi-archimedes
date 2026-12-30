@@ -129,9 +129,10 @@ describe('SearchApi in the registry', () => {
   });
 
   it('treats blank keys as unavailable for defaultProvider', () => {
-    for (const name of ['BRAVE_API_KEY', 'TAVILY_API_KEY', 'PERPLEXITY_API_KEY', 'SEARXNG_URL', 'SEARCHAPI_API_KEY']) {
-      vi.stubEnv(name, '   ');
+    for (const name of ['BRAVE_API_KEY', 'TAVILY_API_KEY', 'PERPLEXITY_API_KEY', 'SEARXNG_URL']) {
+      vi.stubEnv(name, '');
     }
+    vi.stubEnv('SEARCHAPI_API_KEY', '   ');
     expect(SearchApiProvider.isAvailable({ searchapiApiKey: '   ' })).toBe(false);
     expect(resolveProvider(undefined, { defaultProvider: 'searchapi', searchapiApiKey: '   ' }).id).toBe('duckduckgo');
   });

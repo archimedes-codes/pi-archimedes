@@ -32,7 +32,7 @@ vi.mock("@pi-archimedes/core/bridge", () => ({
 	getBridge: () => bridgeState,
 }));
 
-import { buildSudoArgv, CONFIRMATION_SKIPPED_MARKER, createSudoExecTool, probeSudoPassword, probeSudoPasswordStrict, probeSudoTicket, scrubSecret } from "./tool.js";
+import { appendStatus, buildSudoArgv, CONFIRMATION_SKIPPED_MARKER, createSudoExecTool, probeSudoPassword, probeSudoPasswordStrict, probeSudoTicket, scrubSecret, withStderr } from "./tool.js";
 import type { SudoChild, SudoSpawner } from "./tool.js";
 import { credentialCache } from "./cache.js";
 
@@ -243,7 +243,7 @@ describe("sudo_exec tool", () => {
 
 			expect(result.isError).toBeFalsy();
 			expect(last.command).toBe("sudo");
-			expect(last.args).toEqual(["-S", "apt", "update"]);
+			expect(last.args).toEqual(["-S", "-p", "", "apt", "update"]);
 			expect(last.child.stdin.written.join("")).toBe("s3cret\n"); // bridge password → sudo -S stdin
 			expect(ui.confirm).not.toHaveBeenCalled(); // the Client's modal, not the TUI
 			expect(ui.custom).not.toHaveBeenCalled();
@@ -396,7 +396,20 @@ describe("sudo_exec tool", () => {
 			expect((result.details as { confirmationSkipped?: boolean }).confirmationSkipped).toBeUndefined();
 		});
 
-		it("marks a failed run that skipped the gate, and keeps the no-output case to the marker alone", async () => {
+		it("marks a failed run that skipped the gate; a no-output failure carries the marker and the exit status", async () => {
+			store.settings["archimedes.sudo"] = { confirmWhenCached: false };
+			const { spawner } = makeFakeSpawner({ stdout: "", stderr: "", code: 7 });
+			const { authProbe, passwordProbe } = probeSpy(true);
+			const tool = createSudoExecTool({ spawner, authProbe, passwordProbe });
+			credentialCache.set("cachedpw", 60_000);
+			const result = await run(tool, tuiCtxWithSpies(true, spiesNoPrompt()), { command: "false", reason: "check" });
+
+			expect(result.isError).toBe(true);
+			expect((result.details as { confirmationSkipped?: boolean }).confirmationSkipped).toBe(true);
+			expect((result.content[0] as { text: string }).text).toBe(`${CONFIRMATION_SKIPPED_MARKER}\nCommand exited with code 7`);
+		});
+
+		it("a skipped-gate run with stderr carries it behind the marker", async () => {
 			store.settings["archimedes.sudo"] = { confirmWhenCached: false };
 			const { spawner } = makeFakeSpawner({ stdout: "", stderr: "boom\n", code: 7 });
 			const { authProbe, passwordProbe } = probeSpy(true);
@@ -406,7 +419,7 @@ describe("sudo_exec tool", () => {
 
 			expect(result.isError).toBe(true);
 			expect((result.details as { confirmationSkipped?: boolean }).confirmationSkipped).toBe(true);
-			expect((result.content[0] as { text: string }).text).toBe(CONFIRMATION_SKIPPED_MARKER);
+			expect((result.content[0] as { text: string }).text).toBe(`${CONFIRMATION_SKIPPED_MARKER}\n[stderr]\nboom\n\nCommand exited with code 7`);
 		});
 
 		it("a failing run on the default settings carries neither the marker nor the flag", async () => {
@@ -418,7 +431,7 @@ describe("sudo_exec tool", () => {
 
 			expect(result.isError).toBe(true);
 			expect((result.details as { confirmationSkipped?: boolean }).confirmationSkipped).toBeUndefined();
-			expect((result.content[0] as { text: string }).text).toBe("");
+			expect((result.content[0] as { text: string }).text).toBe("[stderr]\nboom\n\nCommand exited with code 7");
 		});
 
 		it("marks a timed-out run that skipped the gate (kill path, not the command path)", async () => {
@@ -632,17 +645,45 @@ describe("sudo_exec tool", () => {
 		});
 	});
 
-	describe("buildSudoArgv", () => {
+	describe("appendStatus", () => {
+	it("separates the status with a blank line", () => {
+		expect(appendStatus("out\n", "Command exited with code 3")).toBe("out\n\n\nCommand exited with code 3");
+	});
+
+	it("is bare when the output is empty", () => {
+		expect(appendStatus("", "Command exited with code 3")).toBe("Command exited with code 3");
+	});
+});
+
+describe("withStderr", () => {
+	it("returns the stdout untouched when stderr is empty", () => {
+		expect(withStderr("out\n", "")).toBe("out\n");
+		expect(withStderr("", "  \n")).toBe("");
+	});
+
+	it("appends a non-empty stderr under a [stderr] header", () => {
+		expect(withStderr("", "boom\n")).toBe("[stderr]\nboom");
+		expect(withStderr("out\n", "boom\n")).toBe("out\n[stderr]\nboom");
+	});
+
+	it("removes trailing newlines with a single backward scan", () => {
+		const stdout = `${"\n".repeat(32_000)}tail`;
+		expect(withStderr(stdout, "boom\n")).toBe(`${"\n".repeat(32_000)}tail\n[stderr]\nboom`);
+		expect(withStderr("out\n\n\n", "boom\n")).toBe("out\n[stderr]\nboom");
+	});
+});
+
+describe("buildSudoArgv", () => {
 		it("builds sudo -S argv for a plain command", () => {
-			expect(buildSudoArgv("apt install ripgrep")).toEqual(["sudo", "-S", "apt", "install", "ripgrep"]);
+			expect(buildSudoArgv("apt install ripgrep")).toEqual(["sudo", "-S", "-p", "", "apt", "install", "ripgrep"]);
 		});
 
 		it("splits quoted arguments into single argv entries", () => {
-			expect(buildSudoArgv(`systemctl restart "open rest api"`)).toEqual(["sudo", "-S", "systemctl", "restart", "open rest api"]);
+			expect(buildSudoArgv(`systemctl restart "open rest api"`)).toEqual(["sudo", "-S", "-p", "", "systemctl", "restart", "open rest api"]);
 		});
 
 		it("strips a stray leading sudo", () => {
-			expect(buildSudoArgv("sudo apt update")).toEqual(["sudo", "-S", "apt", "update"]);
+			expect(buildSudoArgv("sudo apt update")).toEqual(["sudo", "-S", "-p", "", "apt", "update"]);
 		});
 	});
 
@@ -657,12 +698,12 @@ describe("sudo_exec tool", () => {
 			const result = await run(tool, ctx, { command: "echo hello", reason: "test" });
 
 			expect(last.command).toBe("sudo");
-			expect(last.args).toEqual(["-S", "echo", "hello"]);
+			expect(last.args).toEqual(["-S", "-p", "", "echo", "hello"]);
 			expect(result.isError).toBeFalsy();
 			const details = result.details as { command: string; reason: string; exitCode: number; stdout: string; stderr: string };
 			expect(details.exitCode).toBe(0);
 			expect(details.stdout).toBe("hello\n");
-			expect((result.content[0] as { text: string }).text).toBe("hello\n");
+			expect((result.content[0] as { text: string }).text).toBe("hello\n[stderr]\n[sudo] password for daniel:");
 			expect(details.command).toBe("echo hello");
 			expect(details.reason).toBe("test");
 			expect(calls()).toBe(0); // success path never probes
@@ -685,6 +726,20 @@ describe("sudo_exec tool", () => {
 			expect(credentialCache.get()).toBeNull(); // cache cleared
 			// and the cached (now-bad) password was never retained for retry
 			expect(spies.customCalls).toHaveLength(0);
+		});
+
+		it("clears a rejected cached password when sudo reports it without the prompt", async () => {
+			const { spawner } = makeFakeSpawner({ stderr: "sudo: 1 incorrect password attempt\n", code: 1 });
+			const { authProbe, passwordProbe, calls } = probeSpy(true);
+			const tool = createSudoExecTool({ spawner, authProbe, passwordProbe });
+			credentialCache.set("badpw", 60_000);
+
+			const result = await run(tool, tuiCtxWithSpies(true, spiesNoPrompt()), { command: "reboot", reason: "retry service" });
+
+			expect(result.isError).toBe(true);
+			expect((result.content[0] as { text: string }).text).toMatch(/authentication failed \(incorrect password\)/i);
+			expect(credentialCache.get()).toBeNull();
+			expect(calls()).toBe(0);
 		});
 
 		it("writes the password plus newline to sudo stdin (never argv)", async () => {
@@ -1228,7 +1283,7 @@ describe("sudo_exec tool", () => {
 			const result = await run(tool, ctx, { command: "systemctl restart dnsmasq", reason: "flip" });
 
 			expect(calls.map((c) => c.args)).toEqual([
-				["-S", "systemctl", "restart", "dnsmasq"],
+				["-S", "-p", "", "systemctl", "restart", "dnsmasq"],
 				["-n", "-v"],
 				["-S", "-v", "-p", ""],
 			]);
@@ -1256,6 +1311,33 @@ describe("sudo_exec tool", () => {
 			const { spawner } = makeFakeSpawner({ stderr: LOCALIZED_ONLY_STDERR, code: 1 });
 			return spawner;
 		}
+
+		it("does not change a replacement credential when an old probe finishes late", async () => {
+			store.settings["archimedes.sudo"] = { confirmWhenCached: false };
+			const { spawner } = makeFakeSpawner({ stderr: "command failed\n", code: 1 });
+			let finishProbe: ((valid: boolean) => void) | undefined;
+			const tool = createSudoExecTool({
+				spawner,
+				authProbe: () => new Promise<boolean>((resolve) => {
+					finishProbe = resolve;
+				}),
+				passwordProbe: () => Promise.resolve(false),
+			});
+			credentialCache.set("oldpw", 60_000);
+			credentialCache.bumpFailStreak();
+			const ctx = tuiCtxWithSpies(true, spiesNoPrompt());
+
+			const pending = run(tool, ctx, { command: "false", reason: "old credential" });
+			while (!finishProbe) await new Promise((resolve) => setTimeout(resolve, 0));
+			credentialCache.set("newpw", 60_000);
+			finishProbe?.(false);
+			const result = await pending;
+
+			expect(result.isError).toBe(true);
+			expect(credentialCache.get()?.password).toBe("newpw");
+			expect(credentialCache.get()?.failStreak).toBe(0);
+			expect((result.content[0] as { text: string }).text).not.toMatch(/one more attempt/i);
+		});
 
 		it("keeps the cache on the FIRST ambiguous failure with a non-terminal probe (strike 1 of two) — with the one-more-attempt warning", async () => {
 			const { authProbe, passwordProbe, calls } = probeSpy(false);
@@ -1593,6 +1675,22 @@ describe("sudo_exec tool", () => {
 			expect(result.isError).toBe(true);
 			expect((result.details as { error?: string }).error).toMatch(/timed out after 10ms/i);
 			expect(killSpy).toHaveBeenLastCalledWith(-4242, "SIGKILL");
+		}, 10_000);
+
+		it("reports an unconfirmed termination when the timeout exit fallback settles without an exit event", async () => {
+			const { spawner } = makeFakeSpawner({ stderr: "starting\n", code: null, exitOn: "kill" });
+			vi.spyOn(process, "kill").mockImplementation(() => true);
+			const tool = createSudoExecTool({ spawner });
+			credentialCache.set("pw", 60_000);
+
+			const result = await run(tool, tuiCtxWithSpies(true, spiesNoPrompt()), { command: "sleep", reason: "test", timeoutMs: 10 });
+
+			expect(result.isError).toBe(true);
+			const details = result.details as { exitCode: number; error?: string };
+			expect(details.exitCode).toBe(124);
+			expect(details.error).toMatch(/termination was not confirmed; verify before retrying/i);
+			expect((result.content[0] as { text: string }).text).toContain("termination was not confirmed; verify before retrying");
+			expect((result.content[0] as { text: string }).text).not.toContain("command was killed");
 		}, 10_000);
 
 		it("abort kill hits the whole process group first (-pid SIGKILL)", async () => {

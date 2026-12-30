@@ -4,7 +4,7 @@ Web search and content extraction package for the Pi Archimedes agent.
 
 ## Tools
 
-- `web_search`: Search the web using configured providers (Brave, Tavily, Perplexity, OpenAI, SearXNG, DuckDuckGo, and opt-in Keenable, Firecrawl, SpecStream and SearchApi).
+- `web_search`: Search the web using configured providers (Brave, Tavily, Perplexity, OpenAI, SearXNG, DuckDuckGo, and opt-in Keenable, Firecrawl, SpecStream, TinyFish and SearchApi).
 - `fetch_content`: Extract readable content from URLs, with specialized handlers for GitHub, YouTube, and PDFs.
 - `get_search_content`: Retrieve and optionally search through cached search/fetch results.
 
@@ -18,6 +18,7 @@ Settings are read from `~/.pi/agent/settings.json` under the `archimedes.web` na
 - `firecrawlApiKey` / `FIRECRAWL_API_KEY` (optional, see below)
 - `specstreamApiKey` / `SPECSTREAM_API_KEY` (opt-in, see below)
 - `searchapiApiKey` / `SEARCHAPI_API_KEY` (opt-in, see below)
+- `tinyfishApiKey` / `TINYFISH_API_KEY` (opt-in, see below)
 - `openaiApiKey` / `OPENAI_API_KEY`
 - `perplexityApiKey` / `PERPLEXITY_API_KEY`
 - `searxngUrl` / `SEARXNG_URL`
@@ -46,6 +47,12 @@ Requests use SpecStream's fast search tier and return up to 20 results per query
 [SearchApi](https://www.searchapi.io) returns Google results. It is never picked by the automatic chain, even when its key is set. Set `searchapiApiKey` / `SEARCHAPI_API_KEY`, then use `provider: "searchapi"` on a `web_search` call, or set `"defaultProvider": "searchapi"` under `archimedes.web`. Without a key, `defaultProvider` falls back to the automatic chain.
 
 Each query returns one page of Google results, up to 10. Some links are Google redirects (`google.com/goto?...`). Those results show the real site in the title, as in `Title (site.com)`, and `domainFilter` checks that site. `fetch_content` may not be able to open them.
+
+### TinyFish (opt-in)
+
+[TinySearch](https://docs.tinyfish.ai/tinysearch) from TinyFish is never picked by the automatic chain, even when its key is set. Set `tinyfishApiKey` / `TINYFISH_API_KEY`, then use `provider: "tinyfish"` on a `web_search` call, or set `"defaultProvider": "tinyfish"` under `archimedes.web`. Without a key, `defaultProvider` falls back to the automatic chain.
+
+TinySearch has no result-count parameter: one page comes back and is cut to `numResults` (at most 10). No location or language is sent, so results use TinySearch's default of US/English. `domainFilter` is also sent to TinySearch as `include_domains` (up to 1000 characters of domains; past that, only the local filter applies). Each request carries an `X-TF-Client-Name: pi-archimedes` header, a fixed string with no user or machine data, so TinyFish can tell this integration's traffic apart.
 
 ## Features
 
