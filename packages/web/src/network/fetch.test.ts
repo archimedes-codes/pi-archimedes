@@ -41,6 +41,19 @@ describe('safeFetch', () => {
     expect(ssrf.assertSafeUrl).toHaveBeenNthCalledWith(2, 'http://redirected.com/', expect.any(Object));
   });
 
+  it('exposes the final URL after following redirects', async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({
+        status: 302,
+        headers: new Headers({ location: 'http://redirected.com/final' }),
+      } as any)
+      .mockResolvedValueOnce(new Response('done', { status: 200 }));
+
+    const response = await safeFetch('http://example.com/start');
+
+    expect(response.url).toBe('http://redirected.com/final');
+  });
+
   it('enforces the body limit while consuming a streamed response', async () => {
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {

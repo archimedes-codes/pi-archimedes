@@ -67,7 +67,9 @@ export const executeSearch = async (
   if (options.domainFilter && options.domainFilter.length > 0) {
     merged = merged.filter((r) => {
       try {
-        if (provider.id === 'searchapi' && isGoogleRedirect(r.url) && !r.site) return false;
+        // A Google wrapper's `site` is unverified response metadata, not the
+        // destination. Do not let it satisfy a caller's domain filter.
+        if (provider.id === 'searchapi' && isGoogleRedirect(r.url)) return false;
         const h = r.site ?? new URL(r.url).hostname;
         return options.domainFilter!.some((d) => h === d || h.endsWith('.' + d));
       } catch {

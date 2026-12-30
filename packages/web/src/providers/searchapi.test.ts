@@ -184,6 +184,24 @@ describe('SearchApi in the registry', () => {
       ],
     });
     const { results } = await executeSearch(['q'], { provider: 'searchapi', domainFilter: ['tokio.rs'] }, config);
-    expect(results.map((r) => r.title)).toEqual(['Docs (docs.tokio.rs)', 'Direct']);
+    expect(results.map((r) => r.title)).toEqual(['Direct']);
+  });
+
+  it('does not use reported redirect metadata as verified URL identity', async () => {
+    mock({
+      ...done,
+      organic_results: [
+        { title: 'Redirected', link: redirect, domain: 'claimed.example' },
+        { title: 'Direct', link: 'https://claimed.example/' },
+      ],
+    });
+
+    const { results } = await executeSearch(
+      ['q'],
+      { provider: 'searchapi', domainFilter: ['claimed.example'] },
+      config,
+    );
+
+    expect(results.map((r) => r.url)).toEqual(['https://claimed.example']);
   });
 });
