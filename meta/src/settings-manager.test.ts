@@ -17,8 +17,14 @@
  * contract `ctx.ui.custom` gives it.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { stripTerminalSequences, CURSOR_MARKER, renderFakeCursor } from "@earendil-works/pi-tui";
-import type { SettingItem } from "@earendil-works/pi-tui";
+import {
+  stripTerminalSequences,
+  CURSOR_MARKER,
+  renderFakeCursor,
+  SettingsList,
+  type SettingItem,
+  type SettingsListTheme,
+} from "@earendil-works/pi-tui";
 import { createSettingsManager, type PromptDescriptor } from "./settings-manager.js";
 import { buildSettingsItems, openSettings, PROMPTS } from "./settings.js";
 import { loadAllConfig } from "./config.js";
@@ -99,6 +105,32 @@ function recordingTheme(map: Record<string, string> = TOKEN_SGR): Recorder {
 
 /** pi-tui's own fake-cursor wrapping, derived rather than hard-coded. */
 const [FAKE_CURSOR_START = "", FAKE_CURSOR_END = ""] = renderFakeCursor("\u0000").split("\u0000");
+
+/**
+ * Ask pi-tui to draw its own hint instead of freezing the wording of one
+ * release. In particular, 1.12 derives it from the active keybindings
+ * (`enter/space ... escape/ctrl+c`), while 1.4 used the old literal.
+ */
+function settingsHint(width = 1000): string {
+  const theme: SettingsListTheme = {
+    label: (text) => text,
+    value: (text) => text,
+    description: (text) => text,
+    cursor: "→ ",
+    hint: (text) => text,
+  };
+  const list = new SettingsList(
+    [{ id: "hint", label: "Hint", currentValue: "" }],
+    10,
+    theme,
+    () => {},
+    () => {},
+  );
+  const lines = list.render(width);
+  return stripTerminalSequences(lines.at(-1) ?? "").trim();
+}
+
+const PI_SETTINGS_HINT = settingsHint();
 
 // ── Harness ─────────────────────────────────────────────────────────────────
 
@@ -961,7 +993,7 @@ describe("the list is drawn by pi-tui's SettingsList", () => {
   it("shows pi's own hint line in the list panel", async () => {
     const items = await realItems();
     const h = createHarness(items);
-    expect(h.drawn()).toContain("Enter/Space to change · Esc to cancel");
+    expect(h.drawn()).toContain(PI_SETTINGS_HINT);
   });
 
   it("uses pi's theme tokens: accent label and cursor, muted value, dim description", async () => {

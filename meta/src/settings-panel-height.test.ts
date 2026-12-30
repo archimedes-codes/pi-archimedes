@@ -27,7 +27,13 @@
  * measurement the panel is expected to match, never from a hard-coded count.
  */
 import { describe, it, expect, vi } from "vitest";
-import { stripTerminalSequences, wrapTextWithAnsi, type SettingItem } from "@earendil-works/pi-tui";
+import {
+  stripTerminalSequences,
+  wrapTextWithAnsi,
+  SettingsList,
+  type SettingItem,
+  type SettingsListTheme,
+} from "@earendil-works/pi-tui";
 import { borderContentWidth } from "@pi-archimedes/core/overlay";
 import { createSettingsManager, type PromptDescriptor } from "./settings-manager.js";
 
@@ -66,11 +72,31 @@ const KEY = {
 };
 
 /**
- * pi's own hint line under the rows (`addHintLine`, `settings-list.js:245-250`).
- * Matched by prefix: it is truncated to the frame width, so at a narrow frame
- * the tail of the sentence is cut off the line.
+ * pi's own hint line under the rows (`addHintLine`). Derive its drawn prefix
+ * from the component: 1.12 builds it from the active keybindings, so its casing
+ * and cancel keys differ from the 1.4 literal. Matching the complete prefix
+ * still locates pi's row rather than accepting an arbitrary line.
  */
-const PI_HINT = "Enter/Space to change";
+function settingsHint(width: number): string {
+  const theme: SettingsListTheme = {
+    label: (text) => text,
+    value: (text) => text,
+    description: (text) => text,
+    cursor: "→ ",
+    hint: (text) => text,
+  };
+  const list = new SettingsList(
+    [{ id: "hint", label: "Hint", currentValue: "" }],
+    10,
+    theme,
+    () => {},
+    () => {},
+  );
+  const lines = list.render(width);
+  return stripTerminalSequences(lines.at(-1) ?? "").trim();
+}
+
+const PI_HINT = settingsHint(1000);
 
 const SHORT = "One line only";
 const MEDIUM = "A medium description that needs more than one line at a narrow frame";
@@ -82,8 +108,12 @@ const NARROW = 40;
 const WIDE = 84;
 
 /** Index of pi's hint line in the drawn cells, or -1 when the list is not drawn. */
-function hintRow(cells: string[]): number {
-  return cells.findIndex((line) => line.startsWith(PI_HINT));
+function hintRow(cells: string[], frameWidth: number): number {
+  // `SettingsList` truncates its hint to the supplied width. Use the same width
+  // for the oracle so the narrow-frame assertions still find the real row.
+  const hint = settingsHint(borderContentWidth(frameWidth));
+  const prefix = hint.split(" to change")[0] ?? hint;
+  return cells.findIndex((line) => line.startsWith(prefix));
 }
 
 /** The width `SettingsList` wraps a description to: `width - 4` (`settings-list.js:107`). */
@@ -348,7 +378,7 @@ describe("the description area", () => {
     const expected = longest(set, NARROW);
     const bravo = set.findIndex((item) => item.description === LONG);
     const cells = panel(set).to(bravo).cells(NARROW);
-    const hint = hintRow(cells);
+    const hint = hintRow(cells, NARROW);
     expect(hint, "pi's hint line was not drawn").toBeGreaterThan(0);
     // The slot sits directly above the blank line that precedes pi's hint.
     const drawn = cells.slice(hint - 1 - expected.length, hint - 1);
@@ -359,7 +389,7 @@ describe("the description area", () => {
     const set = items();
     const longestLines = longest(set, NARROW).length;
     const cells = panel(set).to(0).cells(NARROW);
-    const hint = hintRow(cells);
+    const hint = hintRow(cells, NARROW);
     expect(hint).toBeGreaterThan(0);
     // pi's own blank line sits directly above its hint; above that, the padding
     // that fills the area out to the longest description.

@@ -43,12 +43,22 @@ import {
  * prove the test agrees with itself.
  */
 const { TuiBase } = (await import("@earendil-works/pi-tui/dist/tui.js")) as unknown as {
-  TuiBase: { prototype: { resolveFakeCursors(this: { showHardwareCursor: boolean }, lines: string[]): string[] } };
+  TuiBase: {
+    prototype: {
+      resolveFakeCursors(this: { showHardwareCursor: boolean }, lines: readonly string[]): string[];
+    };
+  };
 };
 
 /** What pi-tui's own frame pass makes of a line, for each `showHardwareCursor` setting. */
 function resolve(line: string, showHardwareCursor: boolean): string {
-  return TuiBase.prototype.resolveFakeCursors.call({ showHardwareCursor }, [line])[0]!;
+  // pi-tui 1.12 split the per-line work into `resolveFakeCursor`. Calling the
+  // prototype method on a bare receiver used to work because 1.4 kept that work
+  // inline; give the receiver the real prototype so both layouts execute the
+  // upstream implementation rather than a copied approximation.
+  const receiver = Object.create(TuiBase.prototype) as { showHardwareCursor: boolean };
+  receiver.showHardwareCursor = showHardwareCursor;
+  return TuiBase.prototype.resolveFakeCursors.call(receiver, [line])[0]!;
 }
 
 const occurrences = (haystack: string, needle: string) => haystack.split(needle).length - 1;
