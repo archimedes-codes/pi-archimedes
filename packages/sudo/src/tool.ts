@@ -122,8 +122,10 @@ export interface SudoRunResult {
 	authPromptSeen: boolean;
 	/** stderr indicated the password was wrong — the credential is stale. */
 	authFailed: boolean;
-	/** the timeout fired and the child was SIGKILLed. */
+	/** the timeout fired and a kill was attempted. */
 	timedOut: boolean;
+	/** An exit/close event confirmed termination; false only for the timeout fallback. */
+	terminationConfirmed: boolean;
 	/**
 	 * Process-level failure under the hood (spawn `error` event, spawner
 	 * threw, fatal stdin write). When set, `exitCode` is -1 and `authFailed`
@@ -161,7 +163,7 @@ export function runSudo(
 	return new Promise<SudoRunResult>((resolve) => {
 		const [command, ...args] = commandArgv;
 		if (!command) {
-			resolve({ exitCode: -1, stdout: "", stderr: "no command in argv", authPromptSeen: false, authFailed: false, timedOut: false, error: "no command in argv" });
+			resolve({ exitCode: -1, stdout: "", stderr: "no command in argv", authPromptSeen: false, authFailed: false, timedOut: false, terminationConfirmed: true, error: "no command in argv" });
 			return;
 		}
 
@@ -172,7 +174,7 @@ export function runSudo(
 			// the spawner itself threw (platform/transport) — resolving the
 			// failed shape instead of letting the throw escape the promise
 			// executor, which would hand the tool an unhandled rejection.
-			resolve({ exitCode: -1, stdout: "", stderr: "", authPromptSeen: false, authFailed: false, timedOut: false, error: `failed to spawn ${command}: ${errDetail(err)}` });
+			resolve({ exitCode: -1, stdout: "", stderr: "", authPromptSeen: false, authFailed: false, timedOut: false, terminationConfirmed: true, error: `failed to spawn ${command}: ${errDetail(err)}` });
 			return;
 		}
 
@@ -234,21 +236,23 @@ export function runSudo(
 			if (!settled) finish(-1, `stdin failed: ${errDetail(err)}`);
 		});
 
-		const finish = (exitCode: number, error?: string): void => {
+		const finish = (exitCode: number, error?: string, terminationConfirmed = true): void => {
 			if (settled) return;
 			settled = true;
 			clearTimeout(timer);
 			if (exitFallback) clearTimeout(exitFallback);
 			if (signal) signal.removeEventListener("abort", onAbort);
+			const authPromptSeen = /\[sudo\] password for/i.test(stderr);
 			const result: SudoRunResult = {
 				exitCode,
 				stdout,
 				stderr,
-				authPromptSeen: /\[sudo\] password for/i.test(stderr),
-				// "3 incorrect password attempts" / "incorrect password" — only
-				// meaningful when sudo actually asked for a password.
-				authFailed: /\[sudo\] password for/i.test(stderr) && /incorrect password/i.test(stderr),
+				authPromptSeen,
+				// The -p "" invocation suppresses the prompt, but sudo still
+				// reports an explicit rejected password without one.
+				authFailed: (authPromptSeen && /incorrect password/i.test(stderr)) || /(?:^|\n)\s*sudo:.*incorrect password/i.test(stderr),
 				timedOut,
+				terminationConfirmed,
 			};
 			// exactOptionalPropertyTypes: attach `error` only when present.
 			if (error !== undefined) result.error = error;
@@ -270,7 +274,7 @@ export function runSudo(
 			timedOut = true;
 			void killProcessTree(child); // fire-and-forget: the 2s exit fallback below settles if no exit comes
 			// belt-and-braces: resolve even if no exit/close ever fires
-			exitFallback = setTimeout(() => finish(124), 2000);
+			exitFallback = setTimeout(() => finish(124, undefined, false), 2000);
 		}, timeoutMs);
 
 		const onExit = (code: number | null, sig: NodeJS.Signals | null | undefined): void => {
@@ -428,6 +432,32 @@ export function scrubSecret(text: string, secret: string): string {
 }
 
 /**
+ * The result text is the only surface both the model and the terminal see —
+ * `details` never renders. A command that dies reporting to stderr (the
+ * usual place for diagnostics) would read as a silent death, so a
+ * non-empty stderr is appended to the text (post-scrub); details keeps
+ * the raw stream.
+ */
+export function withStderr(stdout: string, stderr: string): string {
+	const err = stderr.trimEnd();
+	if (!err) return stdout;
+	let outEnd = stdout.length;
+	while (outEnd > 0 && stdout[outEnd - 1] === "\n") outEnd -= 1;
+	const out = stdout.slice(0, outEnd);
+	return out ? `${out}\n[stderr]\n${err}` : `[stderr]\n${err}`;
+}
+
+/**
+ * Status line in the bash tool's shape (`Command exited with code N`,
+ * `Command timed out after …`): blank-line separated, bare when the
+ * output is empty — the exit status is part of what both the model and
+ * the terminal see, not only of details.
+ */
+export function appendStatus(text: string, status: string): string {
+	return `${text ? `${text}\n\n` : ""}${status}`;
+}
+
+/**
  * Build the full argv for `sudo -S <command>`. A proper POSIX-ish word
  * split (quoted args stay single argv entries) — never a shell string.
  * A stray leading `sudo` is stripped so `sudo -S` is applied exactly once.
@@ -435,7 +465,10 @@ export function scrubSecret(text: string, secret: string): string {
 export function buildSudoArgv(command: string): string[] {
 	let words = splitCommandIntoArgv(command.trim());
 	if (words[0] === "sudo") words = words.slice(1);
-	return ["sudo", "-S", ...words];
+	// -p "": the -S run has no tty, and the prompt line it would emit on
+	// stderr ("[sudo: authenticate] Password: ") is noise in the result
+	// text — same idiom the auth probes use.
+	return ["sudo", "-S", "-p", "", ...words];
 }
 
 // ── Tool ─────────────────────────────────────────────────────────────────────
@@ -644,23 +677,28 @@ export function createSudoExecTool(options: {
 			}
 
 			if (run.authFailed) {
-				credentialCache.clear();
+				const cacheCleared = credentialCache.get() === credential;
+				if (cacheCleared) credentialCache.clear();
 				return gated(fail(
-					`sudo authentication failed (incorrect password) — exit code ${run.exitCode}. The in-memory credential cache was cleared; the user will be re-prompted on the next attempt.`,
+					`sudo authentication failed (incorrect password) — exit code ${run.exitCode}. ${cacheCleared ? "The in-memory credential cache was cleared" : "A replacement credential is still cached"}; the user will be re-prompted on the next attempt.`,
 					{ command, reason, exitCode: run.exitCode, stdout, stderr, error: "authentication failed" },
 				));
 			}
 
 			if (run.timedOut) {
+				const termination = run.terminationConfirmed ? "command was killed" : "termination was not confirmed; verify before retrying";
 				return gated({
-					content: [{ type: "text" as const, text: stdout }],
+					content: [{
+						type: "text" as const,
+						text: appendStatus(withStderr(stdout, stderr), `Command timed out after ${timeoutMs}ms — ${termination}`),
+					}],
 					details: {
 						command,
 						reason,
 						exitCode: run.exitCode,
 						stdout,
 						stderr,
-						error: `timed out after ${timeoutMs}ms — command was killed`,
+						error: `timed out after ${timeoutMs}ms — ${termination}`,
 					} satisfies SudoExecDetails,
 					isError: true,
 				});
@@ -723,32 +761,37 @@ export function createSudoExecTool(options: {
 				if (ticketValid || passwordValid) {
 					// Terminal: the credential verified — drop any carried
 					// streak; this is a straightforward command failure.
-					credentialCache.resetFailStreak();
+					if (credentialCache.get() === credential) credentialCache.resetFailStreak();
 				} else {
-					// Non-terminal probes: unverifiable credential — count a strike
-					// on the CURRENT cached entry.
-					credentialCache.bumpFailStreak();
-					if ((credentialCache.get()?.failStreak ?? 0) >= 2) {
+					// Non-terminal probes: count a strike only on the entry
+					// that started this run, never on a replacement credential.
+					if (credentialCache.get() === credential) credentialCache.bumpFailStreak();
+					if (credentialCache.get() === credential && credential.failStreak >= 2) {
 						credentialCache.clear();
 						return gated(fail(
 							`sudo authentication failed — exit code ${run.exitCode}. The cached password produced two consecutive failures without a verifiable credential — the credential cache was cleared; you will be re-prompted for the password on the next sudo_exec.`,
 							{ command, reason, exitCode: run.exitCode, stdout, stderr, error: "authentication failed" },
 						));
 					}
-					unverifiedCredentialWarning = true; // strike 1: keep, warn, and fall through to the normal failure result
+					if (credentialCache.get() === credential) unverifiedCredentialWarning = true; // strike 1: keep, warn, and fall through to the normal failure result
 				}
 			}
 
 			const isError = run.exitCode !== 0;
 			if (!isError) {
-				credentialCache.resetFailStreak();
+				if (credentialCache.get() === credential) credentialCache.resetFailStreak();
 				return gated({
-					content: [{ type: "text" as const, text: stdout }],
+					content: [{ type: "text" as const, text: withStderr(stdout, stderr) }],
 					details: { command, reason, exitCode: run.exitCode, stdout, stderr } satisfies SudoExecDetails,
 				});
 			}
+			let text = withStderr(stdout, stderr);
+			if (unverifiedCredentialWarning) text += `\n(WARNING: ${AMBIGUOUS_CREDENTIAL_WARNING})`;
 			return gated({
-				content: [{ type: "text" as const, text: unverifiedCredentialWarning ? `${stdout}\n(WARNING: ${AMBIGUOUS_CREDENTIAL_WARNING})` : stdout }],
+				content: [{
+					type: "text" as const,
+					text: appendStatus(text, `Command exited with code ${run.exitCode}`),
+				}],
 				details: {
 					command,
 					reason,
