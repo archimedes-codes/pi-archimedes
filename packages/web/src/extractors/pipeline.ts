@@ -24,9 +24,10 @@ export async function extractContent(
     proxy: options?.proxy, 
     signal: options?.signal 
   });
-  
+  const finalUrl = response.url || url;
+
   if (!response.ok) {
-    return await extractReadable('', url, response.status);
+    return await extractReadable('', finalUrl, response.status);
   }
   
   const contentType = response.headers.get('content-type') || '';
@@ -34,7 +35,7 @@ export async function extractContent(
   if (parsedUrl.pathname.endsWith('.pdf') || contentType.includes('application/pdf')) {
     const buffer = await response.arrayBuffer();
     if (buffer.byteLength > 5 * 1024 * 1024) throw new Error('SSRF protection: response body too large');
-    return await extractPDF(buffer, url);
+    return await extractPDF(buffer, finalUrl);
   }
 
   const text = await response.text();
@@ -42,15 +43,15 @@ export async function extractContent(
   
   if (mode === 'raw') {
     if (text.length > 5 * 1024 * 1024) throw new Error('SSRF protection: response body too large');
-    return { title: 'Raw Content', url, markdown: text, wordCount, status: response.status, extractor: 'raw' };
+    return { title: 'Raw Content', url: finalUrl, markdown: text, wordCount, status: response.status, extractor: 'raw' };
   }
   
   if (mode === 'answer') {
     // TODO: implement extraction + prompt formatting if needed.
     // Given the current requirement: "extract markdown and format with prompt"
     // I'll assume standard extractReadable for now, but mark it clearly
-    return await extractReadable(text, url, response.status);
+    return await extractReadable(text, finalUrl, response.status);
   }
   
-  return await extractReadable(text, url, response.status);
+  return await extractReadable(text, finalUrl, response.status);
 }

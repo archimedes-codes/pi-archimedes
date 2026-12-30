@@ -93,7 +93,7 @@ export async function safeFetch(
 
     // Stream body with size limit
     const reader = response.body?.getReader();
-    if (!reader) return response;
+    if (!reader) return withFinalUrl(response, currentUrl);
 
     let bytes = 0;
     const stream = new ReadableStream({
@@ -121,8 +121,15 @@ export async function safeFetch(
         }
     });
 
-    return new Response(stream, response);
+    return withFinalUrl(new Response(stream, response), currentUrl);
   }
 
   throw new Error('Too many redirects');
+}
+
+// A manually redirected fetch has no native response URL. Preserve the final
+// destination on the Response so callers can attribute the fetched document.
+function withFinalUrl(response: Response, url: string): Response {
+  Object.defineProperty(response, 'url', { value: url, enumerable: true });
+  return response;
 }

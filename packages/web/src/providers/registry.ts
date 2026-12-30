@@ -7,6 +7,7 @@ import { SearXNGProvider } from './searxng.js';
 import { KeenableProvider } from './keenable.js';
 import { FirecrawlProvider } from './firecrawl.js';
 import { SpecStreamProvider } from './specstream.js';
+import { SearchApiProvider, isGoogleRedirect } from './searchapi.js';
 import { TinyFishProvider } from './tinyfish.js';
 import pLimit from 'p-limit';
 
@@ -21,9 +22,9 @@ const ALL_PROVIDERS: SearchProvider[] = [
 // Providers picked only by id (`provider` or `defaultProvider`), never by the
 // auto chain below. Keenable and Firecrawl need no key, so they are always
 // "available" and would otherwise jump ahead of the DuckDuckGo fallback.
-// SpecStream and TinyFish are keyed, but a key alone should not change the
+// SpecStream, TinyFish and SearchApi are keyed, but a key alone should not change the
 // provider for an existing setup.
-const OPT_IN_PROVIDERS: SearchProvider[] = [KeenableProvider, FirecrawlProvider, SpecStreamProvider, TinyFishProvider];
+const OPT_IN_PROVIDERS: SearchProvider[] = [KeenableProvider, FirecrawlProvider, SpecStreamProvider, TinyFishProvider, SearchApiProvider];
 
 const findProvider = (id: string): SearchProvider | undefined =>
   ALL_PROVIDERS.find(p => p.id === id) ?? OPT_IN_PROVIDERS.find(p => p.id === id);
@@ -66,7 +67,10 @@ export const executeSearch = async (
   if (options.domainFilter && options.domainFilter.length > 0) {
     merged = merged.filter((r) => {
       try {
-        const h = new URL(r.url).hostname;
+        // A Google wrapper's `site` is unverified response metadata, not the
+        // destination. Do not let it satisfy a caller's domain filter.
+        if (provider.id === 'searchapi' && isGoogleRedirect(r.url)) return false;
+        const h = r.site ?? new URL(r.url).hostname;
         return options.domainFilter!.some((d) => h === d || h.endsWith('.' + d));
       } catch {
         return false;

@@ -34,6 +34,7 @@ const ENV_KEYS = [
   "KEENABLE_API_KEY",
   "FIRECRAWL_API_KEY",
   "SPECSTREAM_API_KEY",
+  "SEARCHAPI_API_KEY",
   "TINYFISH_API_KEY",
   "OPENAI_API_KEY",
   "PERPLEXITY_API_KEY",
@@ -105,6 +106,14 @@ describe("loadConfig with an ExtensionAPI handle", () => {
     const config = loadConfig(pi as never);
     expect(config.defaultProvider).toBe("tavily");
     expect(config.tavilyApiKey).toBe("tvly-project");
+  });
+
+  it("ignores a blank env var and falls back to the configured SearchApi key", () => {
+    process.env.SEARCHAPI_API_KEY = "   ";
+    const pi = {
+      getSettings: () => ({ "archimedes.web": { searchapiApiKey: "configured-key" } }),
+    };
+    expect(loadConfig(pi as never).searchapiApiKey).toBe("configured-key");
   });
 
   it("an env var still outranks both sources (unchanged precedence)", () => {

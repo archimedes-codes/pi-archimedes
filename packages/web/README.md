@@ -4,7 +4,7 @@ Web search and content extraction package for the Pi Archimedes agent.
 
 ## Tools
 
-- `web_search`: Search the web using configured providers (Brave, Tavily, Perplexity, OpenAI, SearXNG, DuckDuckGo, and opt-in Keenable, Firecrawl, SpecStream and TinyFish).
+- `web_search`: Search the web using configured providers (Brave, Tavily, Perplexity, OpenAI, SearXNG, DuckDuckGo, and opt-in Keenable, Firecrawl, SpecStream, TinyFish and SearchApi).
 - `fetch_content`: Extract readable content from URLs, with specialized handlers for GitHub, YouTube, and PDFs.
 - `get_search_content`: Retrieve and optionally search through cached search/fetch results.
 
@@ -17,6 +17,7 @@ Settings are read from `~/.pi/agent/settings.json` under the `archimedes.web` na
 - `keenableApiKey` / `KEENABLE_API_KEY` (optional, see below)
 - `firecrawlApiKey` / `FIRECRAWL_API_KEY` (optional, see below)
 - `specstreamApiKey` / `SPECSTREAM_API_KEY` (opt-in, see below)
+- `searchapiApiKey` / `SEARCHAPI_API_KEY` (opt-in, see below)
 - `tinyfishApiKey` / `TINYFISH_API_KEY` (opt-in, see below)
 - `openaiApiKey` / `OPENAI_API_KEY`
 - `perplexityApiKey` / `PERPLEXITY_API_KEY`
@@ -40,6 +41,14 @@ It works without a key, within a rate limit. Set `firecrawlApiKey` / `FIRECRAWL_
 [SpecStream](https://specstream.ai) is never picked by the automatic chain, even when its key is set. Set `specstreamApiKey` / `SPECSTREAM_API_KEY`, then use `provider: "specstream"` on a `web_search` call, or set `"defaultProvider": "specstream"` under `archimedes.web`. Without a key, `defaultProvider` falls back to the automatic chain.
 
 Requests use SpecStream's fast search tier and return up to 20 results per query.
+
+### SearchApi (opt-in)
+
+[SearchApi](https://www.searchapi.io) returns Google results. It is never picked by the automatic chain, even when its key is set. Set `searchapiApiKey` / `SEARCHAPI_API_KEY`, then use `provider: "searchapi"` on a `web_search` call, or set `"defaultProvider": "searchapi"` under `archimedes.web`. Without a key, `defaultProvider` falls back to the automatic chain.
+
+Each query returns one page of Google results, up to 10. Some links are Google redirects (`google.com/goto?...`). Those results show the reported site in the title, as in `Title (site.com)`, but that metadata is not verified redirect destination. While `domainFilter` is active, Google redirect results are excluded because their destination cannot be verified from the search response; direct result URLs are filtered normally. `fetch_content` reports the final URL after redirects and may not be able to open a Google redirect.
+
+An explicit `provider` must name a provider supported by the running build. An older build that does not know `searchapi` cannot honor that selection; do not roll back to such a build for callers using it.
 
 ### TinyFish (opt-in)
 
