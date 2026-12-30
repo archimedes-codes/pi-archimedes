@@ -7,7 +7,7 @@ import { SearXNGProvider } from './searxng.js';
 import { KeenableProvider } from './keenable.js';
 import { FirecrawlProvider } from './firecrawl.js';
 import { SpecStreamProvider } from './specstream.js';
-import { SearchApiProvider } from './searchapi.js';
+import { SearchApiProvider, isGoogleRedirect } from './searchapi.js';
 import pLimit from 'p-limit';
 
 const ALL_PROVIDERS: SearchProvider[] = [
@@ -66,6 +66,7 @@ export const executeSearch = async (
   if (options.domainFilter && options.domainFilter.length > 0) {
     merged = merged.filter((r) => {
       try {
+        if (provider.id === 'searchapi' && isGoogleRedirect(r.url) && !r.site) return false;
         const h = r.site ?? new URL(r.url).hostname;
         return options.domainFilter!.some((d) => h === d || h.endsWith('.' + d));
       } catch {

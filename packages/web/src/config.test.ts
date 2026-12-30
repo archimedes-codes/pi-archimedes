@@ -107,6 +107,14 @@ describe("loadConfig with an ExtensionAPI handle", () => {
     expect(config.tavilyApiKey).toBe("tvly-project");
   });
 
+  it("ignores a blank env var and falls back to the configured SearchApi key", () => {
+    process.env.SEARCHAPI_API_KEY = "   ";
+    const pi = {
+      getSettings: () => ({ "archimedes.web": { searchapiApiKey: "configured-key" } }),
+    };
+    expect(loadConfig(pi as never).searchapiApiKey).toBe("configured-key");
+  });
+
   it("an env var still outranks both sources (unchanged precedence)", () => {
     const pi = {
       getSettings: () => ({ "archimedes.web": { braveApiKey: "effective-key" } }),

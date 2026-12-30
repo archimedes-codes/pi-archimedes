@@ -8,7 +8,7 @@ const NO_RESULTS = "Google didn't return any results.";
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
-const isGoogleRedirect = (link: string): boolean => {
+export const isGoogleRedirect = (link: string): boolean => {
   try {
     const { hostname, pathname } = new URL(link);
     return /^(www\.)?google\.com$/.test(hostname) && (pathname === '/goto' || pathname === '/url');
@@ -37,9 +37,9 @@ const toResult = (row: any): SearchResultItem | undefined => {
 export const SearchApiProvider: SearchProvider = {
   id: 'searchapi',
   name: 'SearchApi',
-  isAvailable: (config) => !!(config.searchapiApiKey || process.env.SEARCHAPI_API_KEY),
+  isAvailable: (config) => !!(config.searchapiApiKey?.trim() || process.env.SEARCHAPI_API_KEY?.trim()),
   search: async (query, options, config) => {
-    const apiKey = (config.searchapiApiKey || process.env.SEARCHAPI_API_KEY || '').trim();
+    const apiKey = config.searchapiApiKey?.trim() || process.env.SEARCHAPI_API_KEY?.trim() || '';
     if (!apiKey) throw new Error('SearchApi API Key not configured');
     // fetch would quote an invalid header value, key included, in its error.
     if (!/^[\x21-\x7e]+$/.test(apiKey)) {

@@ -128,6 +128,50 @@ describe('SearchApi in the registry', () => {
     expect(resolveProvider(undefined, { defaultProvider: 'searchapi' }).id).toBe('duckduckgo');
   });
 
+  it('treats blank keys as unavailable for defaultProvider', () => {
+    for (const name of ['BRAVE_API_KEY', 'TAVILY_API_KEY', 'PERPLEXITY_API_KEY', 'SEARXNG_URL', 'SEARCHAPI_API_KEY']) {
+      vi.stubEnv(name, '   ');
+    }
+    expect(SearchApiProvider.isAvailable({ searchapiApiKey: '   ' })).toBe(false);
+    expect(resolveProvider(undefined, { defaultProvider: 'searchapi', searchapiApiKey: '   ' }).id).toBe('duckduckgo');
+  });
+
+  it('uses a non-blank environment key when the configured key is blank', async () => {
+    vi.stubEnv('SEARCHAPI_API_KEY', ' env-key ');
+    const spy = mock(done);
+    await SearchApiProvider.search('q', {}, { searchapiApiKey: '   ' });
+    expect((spy.mock.calls[0]![1]!.headers as Record<string, string>)['Authorization']).toBe('Bearer env-key');
+  });
+
+  it('drops SearchApi redirects without a site when filtering', async () => {
+    mock({
+      ...done,
+      organic_results: [
+        { title: 'Unknown', link: redirect },
+        { title: 'Direct Google', link: 'https://www.google.com/search?q=tokio' },
+      ],
+    });
+    const { results } = await executeSearch(
+      ['q'],
+      { provider: 'searchapi', domainFilter: ['google.com'] },
+      config,
+    );
+    expect(results.map((r) => r.title)).toEqual(['Direct Google']);
+  });
+
+  it('preserves direct Google links when filtering', async () => {
+    mock({
+      ...done,
+      organic_results: [{ title: 'Direct Google', link: 'https://www.google.com/search?q=tokio' }],
+    });
+    const searchApi = await executeSearch(
+      ['q'],
+      { provider: 'searchapi', domainFilter: ['google.com'] },
+      config,
+    );
+    expect(searchApi.results.map((r) => r.title)).toEqual(['Direct Google']);
+  });
+
   it('filters redirects by the real site', async () => {
     mock({
       ...done,

@@ -39,7 +39,7 @@ export function loadConfig(pi?: ExtensionAPI): WebConfig {
     keenableApiKey: process.env.KEENABLE_API_KEY || config.keenableApiKey,
     firecrawlApiKey: process.env.FIRECRAWL_API_KEY || config.firecrawlApiKey,
     specstreamApiKey: process.env.SPECSTREAM_API_KEY || config.specstreamApiKey,
-    searchapiApiKey: process.env.SEARCHAPI_API_KEY || config.searchapiApiKey,
+    searchapiApiKey: process.env.SEARCHAPI_API_KEY?.trim() || config.searchapiApiKey,
     openaiApiKey: process.env.OPENAI_API_KEY || config.openaiApiKey,
     perplexityApiKey: process.env.PERPLEXITY_API_KEY || config.perplexityApiKey,
     searxngUrl: process.env.SEARXNG_URL || config.searxngUrl,
