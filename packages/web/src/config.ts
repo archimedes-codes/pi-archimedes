@@ -7,6 +7,7 @@ export interface WebConfig {
   keenableApiKey?: string;
   firecrawlApiKey?: string;
   specstreamApiKey?: string;
+  tinyfishApiKey?: string;
   openaiApiKey?: string;
   perplexityApiKey?: string;
   searxngUrl?: string;
@@ -38,6 +39,7 @@ export function loadConfig(pi?: ExtensionAPI): WebConfig {
     keenableApiKey: process.env.KEENABLE_API_KEY || config.keenableApiKey,
     firecrawlApiKey: process.env.FIRECRAWL_API_KEY || config.firecrawlApiKey,
     specstreamApiKey: process.env.SPECSTREAM_API_KEY || config.specstreamApiKey,
+    tinyfishApiKey: process.env.TINYFISH_API_KEY || config.tinyfishApiKey,
     openaiApiKey: process.env.OPENAI_API_KEY || config.openaiApiKey,
     perplexityApiKey: process.env.PERPLEXITY_API_KEY || config.perplexityApiKey,
     searxngUrl: process.env.SEARXNG_URL || config.searxngUrl,

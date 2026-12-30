@@ -41,6 +41,21 @@ describe('safeFetch', () => {
     expect(ssrf.assertSafeUrl).toHaveBeenNthCalledWith(2, 'http://redirected.com/', expect.any(Object));
   });
 
+  it('enforces the body limit while consuming a streamed response', async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(5 * 1024 * 1024));
+        controller.enqueue(new Uint8Array([1]));
+        controller.close();
+      },
+    });
+    vi.mocked(fetch).mockResolvedValue(new Response(stream, { status: 200 }));
+
+    const response = await safeFetch('http://example.com');
+
+    await expect(response.text()).rejects.toThrow('SSRF protection: response body too large');
+  });
+
   it('strips sensitive headers and drops body on cross-origin redirect', async () => {
     vi.mocked(fetch)
       .mockResolvedValueOnce({
